@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LawPadi</title>
+<style>
+:root{--bg:#f3f6f4;--card:#fff;--ink:#14241c;--g:#0f5c3f;--on:#fff;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1913;--card:#17261e;--ink:#e8efe9;--g:#6fc29c;--on:#0e1913;color-scheme:dark}}
+body{margin:0 auto;max-width:34rem;padding:1rem;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+h1{font-family:Georgia,serif}
+button,input,select,textarea{font:inherit;padding:.6rem;border-radius:8px;border:1px solid var(--g);background:var(--card);color:var(--ink);margin:.2rem 0}
+button{background:var(--g);color:var(--on);cursor:pointer}
+input,select,textarea{box-sizing:border-box;width:100%}
+.box{background:var(--card);padding:.7rem;border-radius:8px;margin:.5rem 0;white-space:pre-wrap}
+.opt{display:block;width:100%;text-align:left;background:var(--card);color:var(--ink)}
+@media print{input,select,textarea,button,h2,#files{display:none}}
+</style></head><body>
+<h1>LawPadi</h1>
+<input id="code" type="password" placeholder="Access code">
+<select id="topic"><option>Constitutional Law</option><option>Law of Contract</option><option>Criminal Law</option><option>Nigerian Legal System</option></select>
+<h2>Ask</h2>
+<div id="log"></div>
+<textarea id="q" rows="3" placeholder="Ask a law question"></textarea>
+<button id="send">Send</button> <button id="print">Save as PDF</button>
+<h2>Test yourself</h2>
+<button id="make">Give me 5 questions</button>
+<div id="quiz"></div>
+<h2>My PDFs</h2>
+<input id="file" type="file" accept="application/pdf">
+<div id="files"></div>
+<p><small>AI can be wrong. Check cases and statutes against a trusted source.</small></p>
+<script>
+const $=id=>document.getElementById(id), history=[];
+function add(parent,tag,text,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;parent.append(e);return e}
+async function ask(messages){
+  const r=await fetch("/api/chat",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({messages,code:$("code").value})});
+  const d=await r.json();if(!r.ok)throw new Error(d.error);return d.text;
+}
+$("send").onclick=async()=>{
+  const q=$("q").value.trim();if(!q)return;
+  $("send").disabled=true;add($("log"),"div","You: "+q,"box");
+  const out=add($("log"),"div","Thinking…","box");
+  const msg={role:"user",content:"Topic: "+$("topic").value+"\n"+q};
+  try{const a=await ask([...history.slice(-6),msg]);history.push(msg,{role:"assistant",content:a});out.textContent=a;$("q").value=""}
+  catch(e){out.textContent=e.message}
+  $("send").disabled=false;
+};
+$("make").onclick=async()=>{
+  $("make").disabled=true;$("quiz").textContent="Setting your questions…";
+  try{
+    const t=await ask([{role:"user",content:`Set 5 multiple-choice questions on ${$("topic").value} for a Nigerian 200 level law student. Reply with only a JSON array: [{"q":"","options":["","","",""],"answer":0,"why":""}]. "answer" is the index of the correct option.`}]);
+    const list=JSON.parse(t.slice(t.indexOf("["),t.lastIndexOf("]")+1));
+    $("quiz").textContent="";
+    list.forEach((item,n)=>{
+      const box=add($("quiz"),"div",(n+1)+". "+item.q,"box");
+      let why;
+      item.options.forEach((o,i)=>{add(box,"button",o,"opt").onclick=()=>{
+        why=why||add(box,"div","");
+        why.textContent=(i===item.answer?"Correct. ":"Not quite. Answer: "+item.options[item.answer]+". ")+item.why;
+      }});
+    });
+  }catch(e){$("quiz").textContent="Couldn't set questions: "+e.message}
+  $("make").disabled=false;
+};
+$("print").onclick=()=>print();
+let db;
+const open=indexedDB.open("lawpadi",1);
+open.onupgradeneeded=()=>open.result.createObjectStore("pdfs",{keyPath:"name"});
+open.onsuccess=()=>{db=open.result;list()};
+const store=mode=>db.transaction("pdfs",mode).objectStore("pdfs");
+function list(){
+  const r=store("readonly").getAll();
+  r.onsuccess=()=>{$("files").textContent="";r.result.forEach(f=>{
+    add($("files"),"button",f.name,"opt").onclick=()=>{location.href=URL.createObjectURL(f.file)};
+  })};
+}
+$("file").onchange=e=>{const f=e.target.files[0];if(f&&db)store("readwrite").put({name:f.name,file:f}).onsuccess=list};
+</script></body></html>
